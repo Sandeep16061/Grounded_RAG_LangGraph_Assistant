@@ -1,0 +1,82 @@
+[project]
+name = "grounded-rag-assistant"
+version = "1.0.0"
+description = "Production-oriented AI-powered RAG Document Assistant with FastAPI, PostgreSQL/SQLite, Qdrant, Groq, and local Sentence Transformers."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "alembic>=1.14.0",
+    "psycopg[binary]>=3.2.0",
+    "aiosqlite>=0.20.0",
+    "qdrant-client>=1.12.0",
+    "pymupdf>=1.25.0",
+    "python-docx>=1.1.2",
+    "python-multipart>=0.0.12",
+    "groq>=1.0.0",
+    "langgraph>=0.3.0",
+    "ddgs>=8.0.0",
+    "sentence-transformers>=3.3.0",
+    "streamlit>=1.40.0",
+    "httpx>=0.28.0",
+    "tenacity>=9.0.0",
+]
+
+[project.optional-dependencies]
+providers = [
+    "google-genai>=1.0.0",
+    "openai>=1.55.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.8.0",
+    "mypy>=1.13.0",
+    "asgi-lifespan>=2.1.0",
+]
+docs = [
+    "python-pptx>=1.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: tests requiring live Postgres/Qdrant containers or external services",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+
+[tool.coverage.run]
+source = ["app"]
+concurrency = ["greenlet", "thread"]
+omit = ["tests/*", "alembic/*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
