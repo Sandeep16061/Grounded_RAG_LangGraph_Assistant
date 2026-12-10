@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from app.providers.base import EmbeddingProvider
-from app.providers.web_search import WebSearchResult
-from app.vectorstore.qdrant_store import RetrievedChunk
+from app.providers.web import WebSearchResult
+from app.vectorstore import RetrievedChunk
 
 _CITATION_TAG_RE = re.compile(r"\[(?:C|W)\d+\]")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")

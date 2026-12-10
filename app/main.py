@@ -8,15 +8,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.dependencies import AppContainer, build_app_container
-from app.api.middleware import RequestContextMiddleware
-from app.api.routes import chat, documents, system
-from app.core.config import Settings, get_settings
-from app.core.exceptions import AppException
-from app.core.logging import configure_logging
-from app.repositories.document_repo import DocumentRepository
-from app.repositories.user_repo import UserRepository
+from app.auth import AuthService
+from app.config import Settings, get_settings
+from app.deps import AppContainer, build_app_container
+from app.exceptions import AppException
+from app.logging import RequestContextMiddleware, configure_logging
+from app.routes import admin, auth, chat, documents, system
 from app.schemas.common import ErrorDetail, ErrorResponse
+from app.services.documents import DocumentService
 
 logger = logging.getLogger(__name__)
 
@@ -56,16 +55,11 @@ def create_app(
         await active_container.vector_store.ensure_collection()
 
         async with active_container.session_factory() as db:
-            doc_repo = DocumentRepository(db)
-            recovered = await doc_repo.mark_stale_jobs_failed()
+            recovered = await DocumentService.mark_stale_jobs_failed(db)
             if recovered:
                 logger.warning("Recovered %d stale interrupted ingestion jobs", recovered)
             if cfg.app_env == "development":
-                user_repo = UserRepository(db)
-                await user_repo.get_or_create_user(
-                    email=cfg.dev_bootstrap_email,
-                    raw_api_key=cfg.dev_bootstrap_api_key.get_secret_value(),
-                )
+                await AuthService.bootstrap_dev_accounts(db, cfg)
             await db.commit()
 
         yield
@@ -75,11 +69,11 @@ def create_app(
         await active_container.engine.dispose()
 
     app = FastAPI(
-        title="Grounded RAG Document Assistant API",
+        title="Grounded RAG & LangGraph Assistant API",
         version=cfg.app_version,
         description=(
-            "Production-oriented RAG document assistant with FastAPI, PostgreSQL/SQLite, "
-            "Qdrant, Groq/modular LLMs, local Sentence Transformers, and traceable citations."
+            "Zero-cost AI Document Assistant with FastAPI, Role-Based Auth, Admin Log Explorer, "
+            "Qdrant, Groq, Sentence Transformers, LangGraph, and Epistemic Claim Verification."
         ),
         lifespan=lifespan,
     )
@@ -134,6 +128,8 @@ def create_app(
         return JSONResponse(status_code=500, content=payload.model_dump())
 
     app.include_router(system.router, prefix=cfg.api_prefix)
+    app.include_router(auth.router, prefix=cfg.api_prefix)
+    app.include_router(admin.router, prefix=cfg.api_prefix)
     app.include_router(documents.router, prefix=cfg.api_prefix)
     app.include_router(chat.router, prefix=cfg.api_prefix)
     return app

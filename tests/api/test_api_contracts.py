@@ -1,8 +1,9 @@
 """API contract tests using ASGI AsyncClient and mocked AI providers."""
 
+import json
 from uuid import uuid4
 
-from app.core.exceptions import UpstreamTimeoutError
+from app.exceptions import UpstreamTimeoutError
 from app.providers.base import LLMGenerationResult
 from tests.conftest import make_docx_bytes, make_pdf_bytes, make_scanned_pdf_bytes
 
@@ -144,9 +145,9 @@ async def test_end_to_end_upload_ask_isolation_and_delete(test_context: dict) ->
     assert ask_data["is_grounded"] is True
     assert len(ask_data["citations"]) == 1
     assert ask_data["citations"][0]["filename"] == "security_policy.pdf"
-    assert ask_data["prediction_context"] is not None
-    assert ask_data["prediction_context"]["llm_model"] == "fake-groq-oss-20b"
-    assert len(ask_data["prediction_context"]["retrieved_chunks"]) >= 1
+    # Execution traces & internal context are hidden from standard users
+    assert ask_data["node_trace"] == []
+    assert ask_data["prediction_context"] is None
 
     # User B asking in strict_docs receives abstention (cannot retrieve User A's vectors)
     ask_b = await client.post(
@@ -197,12 +198,8 @@ async def test_end_to_end_upload_ask_isolation_and_delete(test_context: dict) ->
     web_body = web_b.json()
     assert web_body["response_mode"] == "web_grounded"
     assert web_body["is_grounded"] is True
-    assert web_body["node_trace"] == [
-        "route_query",
-        "web_search",
-        "synthesize_answer",
-        "verify_claims",
-    ]
+    assert web_body["node_trace"] == []
+    assert web_body["prediction_context"] is None
     assert web_body["verification_report"] is not None
     assert web_body["verification_report"]["total_claims"] == 1
     assert len(web_body["web_sources"]) == 1
@@ -214,15 +211,9 @@ async def test_end_to_end_upload_ask_isolation_and_delete(test_context: dict) ->
     )
     assert web_sess.status_code == 200
     assert len(web_sess.json()["messages"][1]["web_sources"]) == 1
-    assert web_sess.json()["messages"][1]["node_trace"] == [
-        "route_query",
-        "web_search",
-        "synthesize_answer",
-        "verify_claims",
-    ]
+    assert web_sess.json()["messages"][1]["node_trace"] == []
+    assert web_sess.json()["messages"][1]["prediction_context"] is None
     assert web_sess.json()["messages"][1]["verification_report"] is not None
-    assert web_sess.json()["messages"][1]["prediction_context"] is not None
-    assert len(web_sess.json()["messages"][1]["prediction_context"]["web_candidates"]) == 1
 
     # Delete User A's document and verify session history still preserves citations cleanly
     del_a = await client.delete(f"/api/v1/documents/{doc_id}", headers=headers_a)
@@ -326,3 +317,146 @@ async def test_ask_with_failed_doc_scope_returns_not_ready(test_context: dict) -
     )
     assert ask_failed.status_code == 400
     assert ask_failed.json()["error"]["code"] == "DOCUMENTS_NOT_READY"
+
+
+async def test_auth_roles_and_admin_all_and_individual_logs(test_context: dict) -> None:
+    client = test_context["client"]
+    user_a_id = str(test_context["user_a_id"])
+    admin_id = str(test_context["admin_id"])
+    log_file = test_context["log_file"]
+
+    # 1. Standard user signup enforces 'user' role and rejects duplicate emails
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "NewMember@Example.com",
+            "password": "StrongPassword!1",
+            "full_name": "New Member",
+        },
+    )
+    assert reg.status_code == 201
+    reg_body = reg.json()
+    assert reg_body["token_type"] == "bearer"
+    assert reg_body["user"]["email"] == "newmember@example.com"
+    assert reg_body["user"]["role"] == "user"
+    user_headers = {"Authorization": f"Bearer {reg_body['access_token']}"}
+
+    dup = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "newmember@example.com", "password": "StrongPassword!1"},
+    )
+    assert dup.status_code == 409
+
+    # 2. Bad login rejected; valid password login works for user & seeded admin
+    bad_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "newmember@example.com", "password": "WrongPassword"},
+    )
+    assert bad_login.status_code == 401
+
+    me = await client.get("/api/v1/auth/me", headers=user_headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == "newmember@example.com"
+    assert me.json()["role"] == "user"
+
+    admin_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@test.local", "password": "AdminPass!1"},
+    )
+    assert admin_login.status_code == 200
+    assert admin_login.json()["user"]["role"] == "admin"
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    # 3. Standard users get 403 Forbidden on admin endpoints
+    for path in ("/api/v1/admin/users", "/api/v1/admin/logs", "/api/v1/admin/logs/test_app.log:1"):
+        denied = await client.get(path, headers=user_headers)
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "FORBIDDEN"
+
+    # 3b. Admin role gets 403 Forbidden on document and chat endpoints (logging only)
+    for method, path, payload in (
+        ("GET", "/api/v1/documents", None),
+        ("POST", "/api/v1/chat/sessions", {"title": "Denied"}),
+        ("POST", "/api/v1/chat/ask", {"question": "hi"}),
+    ):
+        admin_denied = await client.request(method, path, headers=admin_headers, json=payload)
+        assert admin_denied.status_code == 403
+        assert admin_denied.json()["error"]["code"] == "FORBIDDEN"
+
+    # 4. Seed sample redacted JSON log lines to verify All Logs + Individual User + Individual Log
+    sample_lines = [
+        json.dumps(
+            {
+                "ts": "2026-12-10T10:00:00+00:00",
+                "level": "INFO",
+                "logger": "app.http",
+                "request_id": "req-alpha-001",
+                "user_id": user_a_id,
+                "message": "POST /api/v1/chat/ask -> 200 (812 ms)",
+            }
+        ),
+        json.dumps(
+            {
+                "ts": "2026-12-10T10:00:01+00:00",
+                "level": "WARNING",
+                "logger": "app.rag",
+                "request_id": "req-alpha-001",
+                "user_id": user_a_id,
+                "message": "Fallback check with gsk_secret_should_be_redacted",
+            }
+        ),
+        json.dumps(
+            {
+                "ts": "2026-12-10T10:05:00+00:00",
+                "level": "ERROR",
+                "logger": "app.services",
+                "request_id": "req-admin-999",
+                "user_id": admin_id,
+                "message": "Upstream timeout occurred during test",
+            }
+        ),
+    ]
+    log_file.write_text("\n".join(sample_lines) + "\n", encoding="utf-8")
+
+    # 5. Admin inspects user directory
+    users_resp = await client.get("/api/v1/admin/users", headers=admin_headers)
+    assert users_resp.status_code == 200
+    assert users_resp.json()["total"] == 4
+    emails = {item["email"]: item["role"] for item in users_resp.json()["items"]}
+    assert emails["admin@test.local"] == "admin"
+    assert emails["newmember@example.com"] == "user"
+
+    # 6. Admin inspects ALL logs & sees redaction + level counts
+    all_logs = await client.get("/api/v1/admin/logs", headers=admin_headers)
+    assert all_logs.status_code == 200
+    all_body = all_logs.json()
+    assert all_body["total"] == 3
+    assert all_body["level_counts"]["WARNING"] == 1
+    assert all_body["level_counts"]["ERROR"] == 1
+    assert "gsk_secret_should_be_redacted" not in json.dumps(all_body)
+
+    # 7. Admin filters logs to an individual user
+    user_logs = await client.get(
+        "/api/v1/admin/logs",
+        headers=admin_headers,
+        params={"user_id": user_a_id},
+    )
+    assert user_logs.status_code == 200
+    assert user_logs.json()["total"] == 2
+    assert all(item["user_email"] == "user_a@test.local" for item in user_logs.json()["items"])
+
+    # 8. Admin inspects a SINGLE individual log record & receives correlated request trace
+    target_log_id = user_logs.json()["items"][0]["log_id"]
+    single = await client.get(f"/api/v1/admin/logs/{target_log_id}", headers=admin_headers)
+    assert single.status_code == 200
+    single_body = single.json()
+    assert single_body["entry"]["log_id"] == target_log_id
+    assert single_body["entry"]["user_email"] == "user_a@test.local"
+    assert len(single_body["correlated_logs"]) == 2
+    assert "gsk_secret_should_be_redacted" not in single_body["raw_json"]
+
+    # Invalid/missing log IDs return 404 safely
+    missing_log = await client.get("/api/v1/admin/logs/test_app.log:999", headers=admin_headers)
+    assert missing_log.status_code == 404
+    bad_id = await client.get("/api/v1/admin/logs/..%2F..%2Fetc%2Fpasswd", headers=admin_headers)
+    assert bad_id.status_code == 404

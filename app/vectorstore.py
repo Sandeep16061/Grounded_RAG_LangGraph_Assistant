@@ -10,9 +10,9 @@ from uuid import UUID
 
 from qdrant_client import QdrantClient, models
 
-from app.core.config import Settings
-from app.core.exceptions import ConfigurationError, UpstreamProviderError
-from app.ingestion.chunker import TextChunk
+from app.config import Settings
+from app.exceptions import ConfigurationError, UpstreamProviderError
+from app.ingestion import TextChunk
 
 logger = logging.getLogger(__name__)
 

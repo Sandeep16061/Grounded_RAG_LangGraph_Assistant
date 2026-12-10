@@ -26,7 +26,7 @@ class AuthenticationError(AppException):
 
 
 class ForbiddenError(AppException):
-    """Raised when an authenticated user lacks access to a resource."""
+    """Raised when an authenticated user lacks access or role privileges."""
 
     def __init__(self, message: str = "Access denied.") -> None:
         super().__init__(status_code=403, code="FORBIDDEN", message=message)

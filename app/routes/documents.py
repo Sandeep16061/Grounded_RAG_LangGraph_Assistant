@@ -6,13 +6,8 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import (
-    get_current_user,
-    get_db_session,
-    get_document_service,
-    get_ingestion_service,
-)
 from app.db.models import User
+from app.deps import get_db_session, get_document_service, require_standard_user
 from app.schemas.documents import (
     DocumentDeleteResponse,
     DocumentDetailResponse,
@@ -20,8 +15,7 @@ from app.schemas.documents import (
     DocumentStatus,
     DocumentUploadResponse,
 )
-from app.services.document_service import DocumentService
-from app.services.ingestion_service import IngestionService
+from app.services.documents import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -34,18 +28,18 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 async def upload_document(
     background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File(...)],
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_standard_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
-    ingestion_service: Annotated[IngestionService, Depends(get_ingestion_service)],
+    document_service: Annotated[DocumentService, Depends(get_document_service)],
 ) -> DocumentUploadResponse:
     """Validate and accept a PDF, DOCX, or TXT file for background indexing."""
-    staged = await ingestion_service.stage_upload(
+    staged = await document_service.stage_upload(
         db=db,
         user_id=current_user.id,
         upload_file=file,
     )
     background_tasks.add_task(
-        ingestion_service.process_document_job,
+        document_service.process_document_job,
         staged.document_id,
         staged.job_id,
     )
@@ -54,7 +48,7 @@ async def upload_document(
 
 @router.get("", response_model=DocumentListResponse)
 async def list_documents(
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_standard_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
     document_service: Annotated[DocumentService, Depends(get_document_service)],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -74,7 +68,7 @@ async def list_documents(
 @router.get("/{document_id}", response_model=DocumentDetailResponse)
 async def get_document(
     document_id: UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_standard_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
     document_service: Annotated[DocumentService, Depends(get_document_service)],
 ) -> DocumentDetailResponse:
@@ -89,7 +83,7 @@ async def get_document(
 @router.delete("/{document_id}", response_model=DocumentDeleteResponse)
 async def delete_document(
     document_id: UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(require_standard_user)],
     db: Annotated[AsyncSession, Depends(get_db_session)],
     document_service: Annotated[DocumentService, Depends(get_document_service)],
 ) -> DocumentDeleteResponse:

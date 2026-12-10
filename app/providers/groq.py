@@ -23,7 +23,7 @@ from tenacity import (
     wait_exponential,
 )
 
-from app.core.exceptions import (
+from app.exceptions import (
     ConfigurationError,
     UpstreamProviderError,
     UpstreamTimeoutError,
@@ -140,7 +140,6 @@ class GroqLLMProvider:
                     response_format=_STRICT_SCHEMA_PAYLOAD,
                 )
             except BadRequestError as exc:
-                # Fallback for models supporting json_object rather than strict json_schema
                 logger.warning(
                     "Groq model=%s rejected json_schema (%s); falling back to json_object",
                     self.model_name,

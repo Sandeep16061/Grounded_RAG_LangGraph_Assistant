@@ -1,4 +1,4 @@
-"""Zero-cost live web search provider powered by DDGS (Dux Distributed Global Search)."""
+"""Zero-cost live web search provider powered by DDGS (DuckDuckGo / Multi-Engine)."""
 
 import asyncio
 import logging

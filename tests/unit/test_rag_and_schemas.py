@@ -6,11 +6,13 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError as PydanticValidationError
 
-from app.core.config import Settings
-from app.core.exceptions import ValidationError
-from app.core.logging import redact_secrets
+from app.auth import create_access_token, decode_access_token, hash_password, verify_password
+from app.config import Settings
+from app.db.models import User
+from app.exceptions import ValidationError
+from app.logging import redact_secrets
 from app.providers.base import LLMGenerationResult
-from app.providers.web_search import (
+from app.providers.web import (
     DDGSWebSearchProvider,
     WebSearchResult,
     _is_safe_http_url,
@@ -25,8 +27,8 @@ from app.rag.verifier import (
     verify_answer_claims,
 )
 from app.schemas.chat import AskQuestionRequest, ChatMode, ResponseMode
-from app.storage.local import LocalFileStorage
-from app.vectorstore.qdrant_store import QdrantVectorStore, RetrievedChunk
+from app.storage import LocalFileStorage
+from app.vectorstore import QdrantVectorStore, RetrievedChunk
 from tests.conftest import FakeEmbeddingProvider, FakeLLMProvider, FakeWebSearchProvider
 
 
@@ -35,8 +37,36 @@ def test_settings_rejects_dev_fallback_in_production() -> None:
         Settings(
             _env_file=None,
             app_env="production",
+            auth_secret_key="strong-prod-secret",
             allow_dev_user_fallback=True,
         )
+
+
+def test_settings_rejects_default_auth_secret_in_production() -> None:
+    with pytest.raises(PydanticValidationError):
+        Settings(
+            _env_file=None,
+            app_env="production",
+        )
+
+
+def test_password_hashing_and_signed_access_tokens() -> None:
+    pw_hash = hash_password("StrongPass!99")
+    assert pw_hash.startswith("pbkdf2_sha256$")
+    assert verify_password("StrongPass!99", pw_hash) is True
+    assert verify_password("WrongPass", pw_hash) is False
+
+    user = User(id=uuid4(), email="u@example.com", role="admin", is_active=True)
+    token, expires_in = create_access_token(
+        user=user, secret_key="unit-test-secret", ttl_minutes=60
+    )
+    assert expires_in == 3600
+    payload = decode_access_token(token, "unit-test-secret")
+    assert payload is not None
+    assert payload["sub"] == str(user.id)
+    assert payload["role"] == "admin"
+    assert decode_access_token(token, "wrong-secret") is None
+    assert decode_access_token(f"{token}tamper", "unit-test-secret") is None
 
 
 def test_settings_rejects_overlap_gte_chunk_size() -> None:
@@ -209,7 +239,7 @@ def test_web_url_safety_and_ddgs_provider(monkeypatch) -> None:
                 {"title": "Good", "href": "https://docs.python.org", "body": "Python docs"},
             ]
 
-    monkeypatch.setattr("app.providers.web_search.DDGS", FakeDDGS)
+    monkeypatch.setattr("app.providers.web.DDGS", FakeDDGS)
     provider = DDGSWebSearchProvider()
     results = provider._search_sync("Search the web for python", 5)
     assert len(results) == 1
@@ -264,7 +294,7 @@ async def test_rag_pipeline_hybrid_chats_when_no_chunks(tmp_path: Path) -> None:
 async def test_rag_pipeline_respects_llm_abstention_flag(tmp_path: Path) -> None:
     from qdrant_client import QdrantClient
 
-    from app.ingestion.chunker import TextChunk
+    from app.ingestion import TextChunk
 
     settings = Settings(
         _env_file=None,

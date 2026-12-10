@@ -3,7 +3,7 @@
 import asyncio
 import logging
 
-from app.core.exceptions import ConfigurationError, UpstreamProviderError
+from app.exceptions import ConfigurationError, UpstreamProviderError
 
 logger = logging.getLogger(__name__)
 

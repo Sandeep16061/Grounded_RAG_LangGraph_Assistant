@@ -7,11 +7,11 @@ import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 
-from app.api.dependencies import build_app_container
-from app.core.config import Settings, get_settings
+from app.auth import AuthService
+from app.config import Settings, get_settings
 from app.db.base import Base
+from app.deps import build_app_container
 from app.main import create_app
-from app.repositories.user_repo import UserRepository
 from tests.conftest import make_pdf_bytes
 
 pytestmark = pytest.mark.integration
@@ -49,7 +49,7 @@ async def test_full_live_rag_pipeline_with_bge_and_groq(tmp_path: Path) -> None:
     async with container.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with container.session_factory() as db:
-        await UserRepository(db).get_or_create_user("int@test.local", "int-key")
+        await AuthService.ensure_api_user(db, email="int@test.local", raw_api_key="int-key")
         await db.commit()
 
     app = create_app(settings, container=container)

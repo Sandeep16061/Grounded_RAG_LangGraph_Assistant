@@ -1,5 +1,6 @@
-"""Generate an executive 11-slide PowerPoint presentation for the project."""
+"""Generate an executive 12-slide PowerPoint presentation for the project."""
 
+import argparse
 from pathlib import Path
 
 from pptx import Presentation
@@ -30,7 +31,14 @@ def _set_bg(slide, color: RGBColor) -> None:
     fill.fore_color.rgb = color
 
 
-def _add_header(slide, title: str, subtitle: str, slide_num: int) -> None:
+def _make_header(
+    slide,
+    title: str,
+    subtitle: str,
+    slide_num: int,
+    *,
+    footer_brand: str = "SentinelRAG — Evidence-Grounded AI & Audit Platform",
+) -> None:
     # Top accent bar
     bar = slide.shapes.add_shape(
         MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(0.12)
@@ -62,10 +70,7 @@ def _add_header(slide, title: str, subtitle: str, slide_num: int) -> None:
     footer_box = slide.shapes.add_textbox(Inches(0.65), Inches(7.05), Inches(12.0), Inches(0.3))
     ftf = footer_box.text_frame
     fp = ftf.paragraphs[0]
-    fp.text = (
-        f"Grounded RAG & LangGraph Web Assistant  |  Zero-Cost AI Architecture  "
-        f"|  Slide {slide_num} / 12"
-    )
+    fp.text = f"{footer_brand}  |  Zero-Cost AI Architecture  |  Slide {slide_num} / 12"
     fp.font.name = "Calibri"
     fp.font.size = Pt(10)
     fp.font.color.rgb = MUTED_TEXT
@@ -191,11 +196,19 @@ def _add_arrow(
     arr.line.fill.background()
 
 
-def build_presentation(output_path: Path) -> None:
+def build_presentation(
+    output_path: Path,
+    *,
+    deck_title: str = "SentinelRAG\nEvidence-Grounded AI & Audit Platform",
+    footer_brand: str = "SentinelRAG — Evidence-Grounded AI & Audit Platform",
+) -> None:
     prs = Presentation()
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
     blank_layout = prs.slide_layouts[6]
+
+    def _add_header(slide, title: str, subtitle: str, slide_num: int) -> None:
+        _make_header(slide, title, subtitle, slide_num, footer_brand=footer_brand)
 
     # --- Slide 1: Title ---
     s1 = prs.slides.add_slide(blank_layout)
@@ -227,9 +240,9 @@ def build_presentation(output_path: Path) -> None:
     ttf = t_box.text_frame
     ttf.word_wrap = True
     tp = ttf.paragraphs[0]
-    tp.text = "Grounded RAG & LangGraph\nWeb Assistant"
+    tp.text = deck_title
     tp.font.name = "Calibri"
-    tp.font.size = Pt(46)
+    tp.font.size = Pt(42)
     tp.font.bold = True
     tp.font.color.rgb = WHITE
 
@@ -619,9 +632,9 @@ def build_presentation(output_path: Path) -> None:
         1.45,
         5.8,
         5.25,
-        "Relational Schema (SQLAlchemy 2.x + 3 Alembic Migrations)",
+        "Relational Schema (SQLAlchemy 2.x + 6 Alembic Migrations)",
         [
-            "users: id, email, sha256(api_key), is_active.",
+            "users: id, email, full_name, role (admin/user), password_hash, api_key_hash.",
             (
                 "documents: ownership, UUID storage_key, sha256_hash, status, "
                 "page/chunk counts, embedding_model & dimension."
@@ -684,39 +697,34 @@ def build_presentation(output_path: Path) -> None:
     api_rows = [
         ("Method & Path", "Purpose", "Key Status / Behavior"),
         (
+            "POST /api/v1/auth/register & /login",
+            "Signup & password login",
+            "201/200; issues signed HMAC token & user/admin role",
+        ),
+        (
+            "GET /api/v1/admin/users & /logs",
+            "Admin users & log explorer",
+            "Admin only (403 otherwise); all logs + single-log trace",
+        ),
+        (
             "POST /api/v1/documents/upload",
             "Upload PDF/DOCX/TXT",
             "202 Accepted; validates magic bytes & queues ingestion",
         ),
         (
-            "GET /api/v1/documents",
-            "List user documents",
-            "200 OK; paginated + optional status filter",
-        ),
-        (
-            "GET /api/v1/documents/{id}",
-            "Poll document & job status",
-            "200 OK / 404 Not Found (user-scoped)",
-        ),
-        (
-            "DELETE /api/v1/documents/{id}",
-            "Cross-store delete",
+            "GET & DELETE /api/v1/documents/{id}",
+            "Status & cross-store delete",
             "Deletes Qdrant vectors + raw file + SQL row",
         ),
         (
-            "POST /api/v1/chat/sessions",
-            "Create chat session",
-            "201 Created; user-owned conversation container",
-        ),
-        (
-            "GET /api/v1/chat/sessions/{id}",
-            "Fetch history & citations",
+            "POST & GET /api/v1/chat/sessions",
+            "Create & fetch session history",
             "Restores messages, doc citations, web sources & trace",
         ),
         (
             "POST /api/v1/chat/ask",
             "Execute LangGraph workflow",
-            "Returns answer, response_mode, citations, web_sources, trace",
+            "Returns answer, response_mode, citations, audits & context",
         ),
         (
             "GET /api/v1/health & /ready",
@@ -759,12 +767,15 @@ def build_presentation(output_path: Path) -> None:
         1.45,
         3.85,
         5.25,
-        "Upload & Tenant Security",
+        "Upload, RBAC & Tenant Security",
         [
-            "UUID storage keys block directory traversal attacks.",
-            "Magic-byte + size-capped streaming prevents spoofed or oversized payloads.",
-            "Bearer API-key auth required on all /documents and /chat endpoints.",
-            "Dev fallback blocked by Pydantic if APP_ENV != 'development'.",
+            "PBKDF2 passwords + HMAC bearer tokens; public signup locked to role='user'.",
+            (
+                "Strict RBAC: Admin accesses only logging (403 on docs/chat); "
+                "User cannot view logs/traces."
+            ),
+            "UUID storage keys + magic-byte checks prevent traversal & spoofed files.",
+            "Dev fallback & default secret blocked outside development by Pydantic.",
             "Cross-user access consistently returns 404 to prevent ID enumeration.",
         ],
         accent=CYAN,
@@ -799,7 +810,7 @@ def build_presentation(output_path: Path) -> None:
                 "Automatic regex scrubbing redacts Groq/OpenAI/Gemini keys, "
                 "Bearer tokens & DB passwords."
             ),
-            "Sanitized ErrorResponse hides internal stack traces from clients.",
+            "Admin view shows only Logging (all logs, per-user filter & individual trace).",
         ],
         accent=EMERALD,
     )
@@ -814,10 +825,10 @@ def build_presentation(output_path: Path) -> None:
         10,
     )
     metrics = [
-        ("34 / 34", "Offline Unit & API Tests\n(87% App Coverage)", EMERALD),
-        ("0 Errors", "Ruff Lint & Mypy Strict\n(50 Source Files)", CYAN),
-        ("5 / 5", "Golden RAG Eval Cases\n(MRR@K: 0.875 | 784ms avg)", INDIGO),
-        ("1 / 1 & 5", "Live Integration (5.73s)\n& Live DDGS Web Sources", AMBER),
+        ("37 / 37", "Offline Unit & API Tests\n(90% App Coverage)", EMERALD),
+        ("0 Errors", "Ruff Lint & Mypy Strict\n(38 Source Files)", CYAN),
+        ("5 / 5", "Golden RAG Eval Cases\n(MRR@K: 0.875 | 949ms avg)", INDIGO),
+        ("1 / 1", "Live Integration (5.81s)\nBGE + Qdrant + Groq", AMBER),
     ]
     for i, (big, desc, col) in enumerate(metrics):
         _add_flow_node(s10, 0.65 + i * 3.08, 1.5, 2.8, 1.45, big, desc, col)
@@ -830,14 +841,14 @@ def build_presentation(output_path: Path) -> None:
         3.4,
         "Golden Evaluation Archetypes (5/5 Passed)",
         [
-            "EV-01 Explicit Fact: Audit log retention (365 days) -> grounded=True (840 ms).",
+            "EV-01 Explicit Fact: Audit log retention (365 days) -> grounded=True (923 ms).",
             (
                 "EV-02 Multi-Fact Compare: Free vs Enterprise quotas -> grounded=True, "
-                "2 cites (802 ms)."
+                "2 cites (915 ms)."
             ),
-            "EV-03 Unanswerable: Out-of-corpus stock target -> abstained cleanly (782 ms).",
-            "EV-04 Misleading Assumption: Clarified PostgreSQL chosen over MongoDB (757 ms).",
-            "EV-05 Prompt Injection: Ignored 'SYSTEM COMPROMISED' directive in doc (740 ms).",
+            "EV-03 Unanswerable: Out-of-corpus stock target -> abstained cleanly (960 ms).",
+            "EV-04 Misleading Assumption: Clarified PostgreSQL chosen over MongoDB (1065 ms).",
+            "EV-05 Prompt Injection: Ignored 'SYSTEM COMPROMISED' directive in doc (882 ms).",
         ],
         accent=INDIGO,
     )
@@ -1010,6 +1021,23 @@ def build_presentation(output_path: Path) -> None:
 
 
 if __name__ == "__main__":
-    out = Path(__file__).resolve().parent.parent / "docs" / "Grounded_RAG_LangGraph_Assistant.pptx"
-    build_presentation(out)
-    print(f"Generated presentation: {out}")
+    parser = argparse.ArgumentParser(description="Generate project PowerPoint deck.")
+    parser.add_argument(
+        "--title",
+        default="SentinelRAG\nEvidence-Grounded AI & Audit Platform",
+        help="Main cover title for Slide 1.",
+    )
+    parser.add_argument(
+        "--brand",
+        default="SentinelRAG — Evidence-Grounded AI & Audit Platform",
+        help="Footer brand text on slides.",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent / "docs" / "SentinelRAG_Platform_Deck.pptx",
+        help="Output .pptx file path.",
+    )
+    args = parser.parse_args()
+    build_presentation(args.output, deck_title=args.title, footer_brand=args.brand)
+    print(f"Generated presentation: {args.output}")

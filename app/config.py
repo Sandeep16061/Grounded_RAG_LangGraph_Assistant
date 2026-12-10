@@ -32,8 +32,13 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://localhost:8501", "http://127.0.0.1:8501"]
     )
 
-    # --- Auth (MVP API-Key + Explicit Dev Bootstrap) ---
+    # --- Auth & Seeded Roles ---
+    auth_secret_key: SecretStr = SecretStr("dev-only-hmac-secret-change-in-production")
+    auth_token_ttl_minutes: int = Field(default=60 * 24, ge=5, le=60 * 24 * 30)
+    admin_bootstrap_email: str = "admin@local.dev"
+    admin_bootstrap_password: SecretStr = SecretStr("Admin@12345")
     dev_bootstrap_email: str = "dev@local.dev"
+    dev_bootstrap_password: SecretStr = SecretStr("User@12345")
     dev_bootstrap_api_key: SecretStr = SecretStr("dev-local-rag-key")
     allow_dev_user_fallback: bool = False
 
@@ -53,20 +58,15 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=20 * 1024 * 1024, gt=0)
     max_pdf_pages: int = Field(default=300, gt=0)
 
-    # --- LLM Provider ---
-    llm_provider: Literal["groq", "openai", "gemini"] = "groq"
+    # --- Zero-Cost AI Providers (Groq + BGE-small + DDGS) ---
+    llm_provider: Literal["groq"] = "groq"
     llm_model: str = "openai/gpt-oss-20b"
     llm_temperature: float = Field(default=0.1, ge=0.0, le=1.0)
     llm_max_tokens: int = Field(default=1024, ge=64, le=8192)
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
     groq_api_key: SecretStr | None = None
-    openai_api_key: SecretStr | None = None
-    gemini_api_key: SecretStr | None = None
 
-    # --- Embedding Provider ---
-    embedding_provider: Literal["sentence_transformers", "gemini", "openai"] = (
-        "sentence_transformers"
-    )
+    embedding_provider: Literal["sentence_transformers"] = "sentence_transformers"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dimension: int = Field(default=384, ge=64, le=3072)
     embedding_batch_size: int = Field(default=32, ge=1, le=256)
@@ -101,6 +101,13 @@ class Settings(BaseSettings):
         if self.allow_dev_user_fallback and self.app_env != "development":
             raise ValueError(
                 "allow_dev_user_fallback is only permitted when app_env='development'."
+            )
+        if (
+            self.app_env in {"staging", "production"}
+            and self.auth_secret_key.get_secret_value().startswith("dev-only-")
+        ):
+            raise ValueError(
+                "AUTH_SECRET_KEY must be set to a strong secret in staging/production."
             )
         if not self.qdrant_url and not self.qdrant_local_path:
             raise ValueError("Either qdrant_url or qdrant_local_path must be configured.")

@@ -1,33 +1,35 @@
-"""FastAPI dependency injection container, DB session lifecycle, and auth resolution."""
+"""FastAPI dependency injection container, DB session lifecycle, and RBAC guards."""
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated, cast
+from uuid import UUID
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.core.config import Settings
-from app.core.exceptions import AuthenticationError
-from app.core.logging import user_id_ctx
+from app.auth import AuthService, decode_access_token
+from app.config import Settings
 from app.db.base import create_db_engine, create_session_factory
 from app.db.models import User
-from app.providers.base import EmbeddingProvider, LLMProvider
-from app.providers.factory import (
+from app.exceptions import AuthenticationError, ForbiddenError
+from app.logging import user_id_ctx
+from app.providers.base import (
+    EmbeddingProvider,
+    LLMProvider,
     build_embedding_provider,
     build_llm_provider,
     build_web_search_provider,
 )
-from app.providers.web_search import WebSearchProvider
+from app.providers.web import WebSearchProvider
 from app.rag.pipeline import RAGPipeline
-from app.repositories.user_repo import UserRepository
-from app.services.chat_service import ChatService
-from app.services.document_service import DocumentService
-from app.services.ingestion_service import IngestionService
-from app.storage.base import StorageBackend
-from app.storage.local import LocalFileStorage
-from app.vectorstore.qdrant_store import QdrantVectorStore
+from app.schemas.auth import UserRole
+from app.services.admin import AdminService
+from app.services.chat import ChatService
+from app.services.documents import DocumentService
+from app.storage import LocalFileStorage, StorageBackend
+from app.vectorstore import QdrantVectorStore
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -44,9 +46,9 @@ class AppContainer:
     llm_provider: LLMProvider
     vector_store: QdrantVectorStore
     rag_pipeline: RAGPipeline
-    ingestion_service: IngestionService
     document_service: DocumentService
     chat_service: ChatService
+    admin_service: AdminService
 
 
 def build_app_container(
@@ -75,15 +77,15 @@ def build_app_container(
         llm_provider=llm,
         web_search_provider=web_search,
     )
-    ingestion_service = IngestionService(
+    document_service = DocumentService(
         settings=settings,
         storage=file_storage,
         embedding_provider=embedder,
         vector_store=qdrant,
         session_factory=session_factory,
     )
-    document_service = DocumentService(storage=file_storage, vector_store=qdrant)
     chat_service = ChatService(settings=settings, rag_pipeline=rag_pipeline)
+    admin_service = AdminService(settings=settings)
 
     return AppContainer(
         settings=settings,
@@ -94,9 +96,9 @@ def build_app_container(
         llm_provider=llm,
         vector_store=qdrant,
         rag_pipeline=rag_pipeline,
-        ingestion_service=ingestion_service,
         document_service=document_service,
         chat_service=chat_service,
+        admin_service=admin_service,
     )
 
 
@@ -118,21 +120,34 @@ async def get_current_user(
     db: Annotated[AsyncSession, Depends(get_db_session)],
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> User:
-    """Resolve authenticated User via API key, or explicit dev-mode fallback."""
-    repo = UserRepository(db)
+    """Resolve authenticated User via signed session token, API key, or dev fallback."""
     user: User | None = None
 
     if credentials is not None and credentials.credentials:
-        user = await repo.get_by_api_key(credentials.credentials.strip())
+        raw_token = credentials.credentials.strip()
+        token_payload = decode_access_token(
+            raw_token, container.settings.auth_secret_key.get_secret_value()
+        )
+        if token_payload and "sub" in token_payload:
+            try:
+                user = await AuthService.get_by_id(db, UUID(str(token_payload["sub"])))
+            except ValueError:
+                user = None
         if user is None:
-            raise AuthenticationError("Invalid or inactive API key.")
+            user = await AuthService.get_by_api_key(db, raw_token)
+        if user is None:
+            raise AuthenticationError("Invalid or expired credentials.")
     elif (
         container.settings.app_env == "development"
         and container.settings.allow_dev_user_fallback
     ):
-        user = await repo.get_or_create_user(
+        user = await AuthService.ensure_api_user(
+            db,
             email=container.settings.dev_bootstrap_email,
             raw_api_key=container.settings.dev_bootstrap_api_key.get_secret_value(),
+            password=container.settings.dev_bootstrap_password.get_secret_value(),
+            full_name="Standard User",
+            role=UserRole.USER,
         )
         await db.commit()
     else:
@@ -142,10 +157,22 @@ async def get_current_user(
     return user
 
 
-def get_ingestion_service(
-    container: Annotated[AppContainer, Depends(get_container)],
-) -> IngestionService:
-    return container.ingestion_service
+async def require_admin(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    """Enforce administrator role privileges."""
+    if current_user.role != UserRole.ADMIN:
+        raise ForbiddenError("Administrator privileges required.")
+    return current_user
+
+
+async def require_standard_user(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    """Enforce standard user role (restricts admins to logging-only endpoints)."""
+    if current_user.role != UserRole.USER:
+        raise ForbiddenError("Administrator accounts can only access logging endpoints.")
+    return current_user
 
 
 def get_document_service(
@@ -158,3 +185,9 @@ def get_chat_service(
     container: Annotated[AppContainer, Depends(get_container)],
 ) -> ChatService:
     return container.chat_service
+
+
+def get_admin_service(
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> AdminService:
+    return container.admin_service

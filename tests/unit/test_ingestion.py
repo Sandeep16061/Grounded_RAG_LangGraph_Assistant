@@ -2,10 +2,14 @@
 
 import pytest
 
-from app.core.exceptions import DocumentExtractionError
-from app.ingestion.chunker import chunk_document
-from app.ingestion.cleaner import clean_text
-from app.ingestion.extractors import ExtractedDocument, ExtractedSegment, extract_document
+from app.exceptions import DocumentExtractionError
+from app.ingestion import (
+    ExtractedDocument,
+    ExtractedSegment,
+    chunk_document,
+    clean_text,
+    extract_document,
+)
 from app.schemas.documents import FileType
 from tests.conftest import make_docx_bytes, make_pdf_bytes, make_scanned_pdf_bytes
 

@@ -15,15 +15,16 @@ import pytest
 from asgi_lifespan import LifespanManager
 from qdrant_client import QdrantClient
 
-from app.api.dependencies import AppContainer, build_app_container
-from app.core.config import Settings
-from app.core.exceptions import UpstreamProviderError
+from app.auth import AuthService
+from app.config import Settings
 from app.db.base import Base
+from app.deps import AppContainer, build_app_container
+from app.exceptions import UpstreamProviderError
 from app.main import create_app
 from app.providers.base import LLMGenerationResult
-from app.providers.web_search import WebSearchResult
-from app.repositories.user_repo import UserRepository
-from app.vectorstore.qdrant_store import QdrantVectorStore
+from app.providers.web import WebSearchResult
+from app.schemas.auth import UserRole
+from app.vectorstore import QdrantVectorStore
 
 
 class FakeEmbeddingProvider:
@@ -183,17 +184,19 @@ async def test_context(
     """Spin up full FastAPI app backed by temp SQLite + in-memory Qdrant + fakes."""
     db_file = tmp_path / "test.db"
     upload_dir = tmp_path / "uploads"
+    log_file = tmp_path / "test_app.log"
 
     settings = Settings(
         _env_file=None,
         app_env="test",
         allow_dev_user_fallback=False,
+        log_file_path=str(log_file),
         database_url=f"sqlite+aiosqlite:///{db_file}",
         qdrant_url=None,
         qdrant_local_path=str(tmp_path / "qdrant_test"),
         qdrant_collection_name="test_chunks",
         upload_dir=str(upload_dir),
-        max_upload_bytes=1024 * 1024,  # 1 MB limit for fast oversized tests
+        max_upload_bytes=1024 * 1024,
         embedding_provider="sentence_transformers",
         embedding_model="fake-bge-small",
         embedding_dimension=384,
@@ -217,12 +220,34 @@ async def test_context(
         await conn.run_sync(Base.metadata.create_all)
 
     async with container.session_factory() as session:
-        user_repo = UserRepository(session)
-        user_a = await user_repo.get_or_create_user("user_a@test.local", "key-user-a")
-        user_b = await user_repo.get_or_create_user("user_b@test.local", "key-user-b")
+        user_a = await AuthService.ensure_api_user(
+            session,
+            email="user_a@test.local",
+            raw_api_key="key-user-a",
+            password="PasswordA!1",
+            full_name="User Alpha",
+            role=UserRole.USER,
+        )
+        user_b = await AuthService.ensure_api_user(
+            session,
+            email="user_b@test.local",
+            raw_api_key="key-user-b",
+            password="PasswordB!1",
+            full_name="User Beta",
+            role=UserRole.USER,
+        )
+        admin_user = await AuthService.ensure_api_user(
+            session,
+            email="admin@test.local",
+            raw_api_key="key-admin",
+            password="AdminPass!1",
+            full_name="Test Admin",
+            role=UserRole.ADMIN,
+        )
         await session.commit()
         user_a_id: UUID = user_a.id
         user_b_id: UUID = user_b.id
+        admin_id: UUID = admin_user.id
 
     app = create_app(settings, container=container)
     async with (
@@ -236,12 +261,15 @@ async def test_context(
             "client": client,
             "container": container,
             "settings": settings,
+            "log_file": log_file,
             "fake_llm": fake_llm,
             "fake_embedder": fake_embedder,
             "fake_web": fake_web,
             "user_a_id": user_a_id,
             "user_b_id": user_b_id,
+            "admin_id": admin_id,
             "headers_a": {"Authorization": "Bearer key-user-a"},
             "headers_b": {"Authorization": "Bearer key-user-b"},
+            "headers_admin": {"Authorization": "Bearer key-admin"},
             "upstream_error_cls": UpstreamProviderError,
         }

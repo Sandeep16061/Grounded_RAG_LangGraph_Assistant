@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import AppContainer, get_container, get_db_session
+from app.deps import AppContainer, get_container, get_db_session
 from app.schemas.common import DependencyStatus, HealthResponse, ReadinessResponse
 
 router = APIRouter(tags=["System"])

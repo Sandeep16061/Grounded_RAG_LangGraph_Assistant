@@ -1,11 +1,25 @@
 """Chat session, message history, Q&A request, and citation schemas."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+@dataclass(frozen=True)
+class CitationCreateInput:
+    """Typed citation payload prepared by the RAG pipeline."""
+
+    document_id: UUID | None
+    document_filename: str
+    chunk_index: int
+    page_number: int | None
+    section_title: str | None
+    similarity_score: float
+    excerpt: str
 
 
 class MessageRole(StrEnum):

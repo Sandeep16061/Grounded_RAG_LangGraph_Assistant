@@ -4,19 +4,19 @@ import logging
 from dataclasses import dataclass
 from uuid import UUID
 
-from app.core.config import Settings
+from app.config import Settings
 from app.db.models import ChatMessage
 from app.providers.base import EmbeddingProvider, LLMProvider
-from app.providers.web_search import DDGSWebSearchProvider, WebSearchProvider
+from app.providers.web import DDGSWebSearchProvider, WebSearchProvider
 from app.rag.graph import (
     RAGGraphState,
     build_rag_graph,
     verify_doc_citations,
     verify_web_citations,
 )
-from app.repositories.chat_repo import CitationCreateInput
 from app.schemas.chat import (
     ChatMode,
+    CitationCreateInput,
     PredictionContextSchema,
     ResponseMode,
     RetrievedChunkPreviewSchema,
@@ -24,7 +24,7 @@ from app.schemas.chat import (
     WebCandidatePreviewSchema,
     WebSourceSchema,
 )
-from app.vectorstore.qdrant_store import QdrantVectorStore
+from app.vectorstore import QdrantVectorStore
 
 logger = logging.getLogger(__name__)
 

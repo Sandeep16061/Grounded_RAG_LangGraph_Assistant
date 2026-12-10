@@ -9,22 +9,22 @@ from uuid import UUID
 
 from langgraph.graph import END, START, StateGraph
 
-from app.core.config import Settings
+from app.config import Settings
 from app.db.models import ChatMessage
 from app.providers.base import EmbeddingProvider, LLMProvider
-from app.providers.web_search import WebSearchProvider, WebSearchResult
+from app.providers.web import WebSearchProvider, WebSearchResult
 from app.rag.prompts import build_rag_user_prompt, get_system_prompt
 from app.rag.verifier import verify_answer_claims
-from app.repositories.chat_repo import CitationCreateInput
 from app.schemas.chat import (
     ChatMode,
+    CitationCreateInput,
     ClaimVerificationSchema,
     ConflictAlertSchema,
     ResponseMode,
     VerificationReportSchema,
     WebSourceSchema,
 )
-from app.vectorstore.qdrant_store import QdrantVectorStore, RetrievedChunk
+from app.vectorstore import QdrantVectorStore, RetrievedChunk
 
 logger = logging.getLogger(__name__)
 

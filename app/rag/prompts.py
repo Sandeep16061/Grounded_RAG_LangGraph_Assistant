@@ -1,9 +1,9 @@
 """Grounded anti-injection system prompts and multi-source context formatting."""
 
 from app.db.models import ChatMessage
-from app.providers.web_search import WebSearchResult
+from app.providers.web import WebSearchResult
 from app.schemas.chat import ChatMode
-from app.vectorstore.qdrant_store import RetrievedChunk
+from app.vectorstore import RetrievedChunk
 
 STRICT_SYSTEM_PROMPT = """You are an evidence-grounded Document Assistant.
 

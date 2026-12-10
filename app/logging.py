@@ -1,20 +1,28 @@
-"""Structured logging with request-ID correlation and automatic secret redaction."""
+"""Structured logging, automatic secret redaction, and HTTP request correlation."""
 
 import json
 import logging
 import re
 import sys
+import time
+import uuid
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.requests import Request
+from starlette.responses import Response
+
 request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
 user_id_ctx: ContextVar[str | None] = ContextVar("user_id", default=None)
 
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9\-_]{8,64}$")
+
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"gsk_[A-Za-z0-9]{12,}"), "[REDACTED_GROQ_KEY]"),
+    (re.compile(r"gsk_[A-Za-z0-9_\-]{12,}"), "[REDACTED_GROQ_KEY]"),
     (re.compile(r"sk-[A-Za-z0-9_\-]{12,}"), "[REDACTED_API_KEY]"),
     (re.compile(r"AIza[0-9A-Za-z\-_]{16,}"), "[REDACTED_GEMINI_KEY]"),
     (re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE), r"\1[REDACTED_TOKEN]"),
@@ -108,6 +116,41 @@ class DevLogFormatter(logging.Formatter):
         if record.exc_info:
             base += "\n" + redact_secrets(self.formatException(record.exc_info))
         return base
+
+
+class RequestContextMiddleware(BaseHTTPMiddleware):
+    """Assign correlation request_id, measure latency, and emit HTTP access logs."""
+
+    async def dispatch(
+        self, request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        incoming = request.headers.get("X-Request-ID", "").strip()
+        request_id = incoming if _SAFE_REQUEST_ID_RE.match(incoming) else uuid.uuid4().hex[:16]
+
+        req_token = request_id_ctx.set(request_id)
+        user_token = user_id_ctx.set(None)
+        request.state.request_id = request_id
+        started = time.perf_counter()
+
+        logger = logging.getLogger("app.http")
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+        finally:
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            logger.info(
+                "%s %s -> %s (%d ms)",
+                request.method,
+                request.url.path,
+                status_code,
+                latency_ms,
+            )
+            request_id_ctx.reset(req_token)
+            user_id_ctx.reset(user_token)
+
+        response.headers["X-Request-ID"] = request_id
+        return response
 
 
 def configure_logging(

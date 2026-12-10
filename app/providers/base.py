@@ -1,9 +1,14 @@
-"""Provider protocols and structured output contracts."""
+"""Provider protocols, structured output contracts, and zero-cost factories."""
 
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.config import Settings
+
+if TYPE_CHECKING:
+    from app.providers.web import WebSearchProvider
 
 
 class GroundedLLMOutput(BaseModel):
@@ -81,3 +86,34 @@ class LLMProvider(Protocol):
         system_prompt: str,
         user_prompt: str,
     ) -> LLMGenerationResult: ...
+
+
+def build_embedding_provider(settings: Settings) -> EmbeddingProvider:
+    """Instantiate configured zero-cost embedding provider."""
+    from app.providers.embedder import SentenceTransformerEmbeddingProvider
+
+    return SentenceTransformerEmbeddingProvider(
+        model_name=settings.embedding_model,
+        expected_dimension=settings.embedding_dimension,
+        batch_size=settings.embedding_batch_size,
+    )
+
+
+def build_llm_provider(settings: Settings) -> LLMProvider:
+    """Instantiate configured Groq LLM provider."""
+    from app.providers.groq import GroqLLMProvider
+
+    return GroqLLMProvider(
+        api_key=settings.groq_api_key.get_secret_value() if settings.groq_api_key else None,
+        model_name=settings.llm_model,
+        temperature=settings.llm_temperature,
+        max_tokens=settings.llm_max_tokens,
+        timeout_seconds=settings.llm_timeout_seconds,
+    )
+
+
+def build_web_search_provider(settings: Settings) -> "WebSearchProvider":
+    """Instantiate configured zero-cost web search provider."""
+    from app.providers.web import DDGSWebSearchProvider
+
+    return DDGSWebSearchProvider(timeout_seconds=settings.web_search_timeout_seconds)

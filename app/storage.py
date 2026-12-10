@@ -1,17 +1,44 @@
-"""Safe local filesystem storage backend using UUID keys to block path traversal."""
+"""Safe local document storage using magic-byte checks and UUID-scoped paths."""
 
 import asyncio
 import hashlib
 from pathlib import Path
+from typing import Protocol
 from uuid import UUID
 
 from fastapi import UploadFile
 
-from app.core.exceptions import FileTooLargeError, UnsupportedFileTypeError, ValidationError
+from app.exceptions import FileTooLargeError, UnsupportedFileTypeError, ValidationError
 from app.schemas.documents import FileType
-from app.storage.base import StoredFileResult
 
 _CHUNK_READ_SIZE = 64 * 1024  # 64 KB streaming buffer
+
+
+class StoredFileResult:
+    """Metadata produced after validating and persisting an uploaded file."""
+
+    def __init__(self, storage_key: str, file_size_bytes: int, sha256_hash: str) -> None:
+        self.storage_key = storage_key
+        self.file_size_bytes = file_size_bytes
+        self.sha256_hash = sha256_hash
+
+
+class StorageBackend(Protocol):
+    """Pluggable storage interface (local disk for dev, S3/GCS for production)."""
+
+    async def save_upload(
+        self,
+        *,
+        upload_file: UploadFile,
+        user_id: UUID,
+        document_id: UUID,
+        extension: str,
+        max_bytes: int,
+    ) -> StoredFileResult: ...
+
+    async def read_bytes(self, storage_key: str) -> bytes: ...
+
+    async def delete(self, storage_key: str) -> bool: ...
 
 
 def detect_and_validate_file_type(filename: str | None) -> FileType:
@@ -111,11 +138,7 @@ class LocalFileStorage:
 
     async def delete(self, storage_key: str) -> bool:
         target_path = self._resolve_key(storage_key)
-
-        def _unlink() -> bool:
-            if not target_path.exists():
-                return False
-            target_path.unlink(missing_ok=True)
+        if target_path.exists():
+            await asyncio.to_thread(target_path.unlink, missing_ok=True)
             return True
-
-        return await asyncio.to_thread(_unlink)
+        return False

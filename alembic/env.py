@@ -8,7 +8,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.core.config import get_settings
+from app.config import get_settings
 from app.db.base import Base, _ensure_sqlite_dir
 import app.db.models  # noqa: F401 - register ORM models for autogenerate
 

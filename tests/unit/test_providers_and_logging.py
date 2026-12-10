@@ -11,12 +11,12 @@ import numpy as np
 import pytest
 from groq import APITimeoutError, BadRequestError
 
-from app.core.config import Settings
-from app.core.exceptions import ConfigurationError, UpstreamProviderError, UpstreamTimeoutError
-from app.core.logging import JsonLogFormatter, configure_logging, request_id_ctx
-from app.providers.factory import build_embedding_provider, build_llm_provider
-from app.providers.groq_provider import GroqLLMProvider
-from app.providers.sentence_transformer_provider import SentenceTransformerEmbeddingProvider
+from app.config import Settings
+from app.exceptions import ConfigurationError, UpstreamProviderError, UpstreamTimeoutError
+from app.logging import JsonLogFormatter, configure_logging, request_id_ctx
+from app.providers.base import build_embedding_provider, build_llm_provider
+from app.providers.embedder import SentenceTransformerEmbeddingProvider
+from app.providers.groq import GroqLLMProvider
 
 
 def test_json_formatter_emits_structured_fields_and_redacts() -> None:
