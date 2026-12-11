@@ -7,11 +7,10 @@ import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 
-from app.auth import AuthService
-from app.config import Settings, get_settings
-from app.db.base import Base
-from app.deps import build_app_container
-from app.main import create_app
+from app.core import Settings, get_settings
+from app.main import build_app_container, create_app
+from app.models import Base
+from app.services import AuthService
 from tests.conftest import make_pdf_bytes
 
 pytestmark = pytest.mark.integration

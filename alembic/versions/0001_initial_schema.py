@@ -1,8 +1,8 @@
-"""Initial relational schema for users, documents, jobs, and chat history.
+"""Complete relational schema for SentinelRAG (users with roles, documents, jobs, and chat).
 
 Revision ID: 0001_initial_schema
 Revises:
-Create Date: 2026-12-09 16:05:00
+Create Date: 2026-12-11 12:30:00
 """
 
 from collections.abc import Sequence
@@ -21,7 +21,10 @@ def upgrade() -> None:
         "users",
         sa.Column("id", sa.Uuid(as_uuid=True), primary_key=True, nullable=False),
         sa.Column("email", sa.String(length=255), nullable=False),
-        sa.Column("api_key_hash", sa.String(length=64), nullable=False),
+        sa.Column("full_name", sa.String(length=120), nullable=True),
+        sa.Column("role", sa.String(length=16), nullable=False, server_default="user"),
+        sa.Column("password_hash", sa.String(length=256), nullable=True),
+        sa.Column("api_key_hash", sa.String(length=64), nullable=True),
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.UniqueConstraint("email", name="uq_users_email"),
@@ -87,6 +90,11 @@ def upgrade() -> None:
         sa.Column("role", sa.String(length=16), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("is_grounded", sa.Boolean(), nullable=True),
+        sa.Column("response_mode", sa.String(length=24), nullable=True),
+        sa.Column("web_sources", sa.JSON(), nullable=False, server_default="[]"),
+        sa.Column("node_trace", sa.JSON(), nullable=False, server_default="[]"),
+        sa.Column("prediction_context", sa.JSON(), nullable=True),
+        sa.Column("verification_report", sa.JSON(), nullable=True),
         sa.Column("model_used", sa.String(length=128), nullable=True),
         sa.Column("prompt_tokens", sa.Integer(), nullable=True),
         sa.Column("completion_tokens", sa.Integer(), nullable=True),

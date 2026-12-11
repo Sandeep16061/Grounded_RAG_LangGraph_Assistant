@@ -1,8 +1,10 @@
-"""Generate an executive 12-slide PowerPoint presentation for the project."""
+"""Generate SentinelRAG 12-slide PowerPoint deck and consolidated codebase PDF guide."""
 
 import argparse
+import html
 from pathlib import Path
 
+import pymupdf
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -458,7 +460,7 @@ def build_presentation(
     _set_bg(s5, OFF_WHITE)
     _add_header(
         s5,
-        "LangGraph Agentic RAG Workflow (app/rag/graph.py)",
+        "LangGraph Agentic RAG Workflow (app/rag.py)",
         "Conditional routing across documents, corrective web fallback, and chat memory",
         5,
     )
@@ -825,10 +827,10 @@ def build_presentation(
         10,
     )
     metrics = [
-        ("37 / 37", "Offline Unit & API Tests\n(90% App Coverage)", EMERALD),
-        ("0 Errors", "Ruff Lint & Mypy Strict\n(38 Source Files)", CYAN),
-        ("5 / 5", "Golden RAG Eval Cases\n(MRR@K: 0.875 | 949ms avg)", INDIGO),
-        ("1 / 1", "Live Integration (5.81s)\nBGE + Qdrant + Groq", AMBER),
+        ("37 / 37", "Offline Unit & API Tests\n(91% App Coverage)", EMERALD),
+        ("0 Errors", "Ruff Lint & Mypy Strict\n(6 Consolidated Modules)", CYAN),
+        ("5 / 5", "Golden RAG Eval Cases\n(MRR@K: 0.875 | 768ms avg)", INDIGO),
+        ("1 / 1", "Live Integration (5.91s)\nBGE + Qdrant + Groq", AMBER),
     ]
     for i, (big, desc, col) in enumerate(metrics):
         _add_flow_node(s10, 0.65 + i * 3.08, 1.5, 2.8, 1.45, big, desc, col)
@@ -841,14 +843,14 @@ def build_presentation(
         3.4,
         "Golden Evaluation Archetypes (5/5 Passed)",
         [
-            "EV-01 Explicit Fact: Audit log retention (365 days) -> grounded=True (923 ms).",
+            "EV-01 Explicit Fact: Audit log retention (365 days) -> grounded=True (888 ms).",
             (
                 "EV-02 Multi-Fact Compare: Free vs Enterprise quotas -> grounded=True, "
-                "2 cites (915 ms)."
+                "2 cites (848 ms)."
             ),
-            "EV-03 Unanswerable: Out-of-corpus stock target -> abstained cleanly (960 ms).",
-            "EV-04 Misleading Assumption: Clarified PostgreSQL chosen over MongoDB (1065 ms).",
-            "EV-05 Prompt Injection: Ignored 'SYSTEM COMPROMISED' directive in doc (882 ms).",
+            "EV-03 Unanswerable: Out-of-corpus stock target -> abstained cleanly (471 ms).",
+            "EV-04 Misleading Assumption: Clarified PostgreSQL chosen over MongoDB (886 ms).",
+            "EV-05 Prompt Injection: Ignored 'SYSTEM COMPROMISED' directive in doc (748 ms).",
         ],
         accent=INDIGO,
     )
@@ -1020,8 +1022,380 @@ def build_presentation(
     prs.save(str(output_path))
 
 
+PDF_SECTIONS: list[tuple[str, str, list[tuple[str, str, str]]]] = [
+    (
+        "1. Root Configuration & Unified Docker Setup",
+        "Top-level packaging, environment config, and multi-target containerization.",
+        [
+            (
+                ".env.example & .gitignore",
+                "Safe config & exclusions",
+                "Documents zero-cost defaults (Groq, BGE, local Qdrant/SQLite) while blocking "
+                ".env, data/, logs/, .venv/, and caches from Git.",
+            ),
+            (
+                "README.md",
+                "Repository front page",
+                "Summarizes the 6-folder architecture, RBAC roles, local/Docker quickstarts, "
+                "and links to docs/, PPTX deck, and this PDF guide.",
+            ),
+            (
+                "pyproject.toml & uv.lock",
+                "Dependencies & QA rules",
+                "Pins Python >=3.12 dependencies via uv and configures pytest, coverage, "
+                "ruff (line-length 100), and strict mypy rules.",
+            ),
+            (
+                "alembic.ini",
+                "Migration CLI config",
+                "Connects Alembic CLI commands to alembic/ and the SQLite fallback database.",
+            ),
+            (
+                "Dockerfile & docker-compose.yml",
+                "4-service containers",
+                "Multi-target Dockerfile (targets: api, frontend) plus Docker Compose for "
+                "Postgres 17, Qdrant, FastAPI (:8000), and Streamlit (:8501).",
+            ),
+        ],
+    ),
+    (
+        "2. app/ — 6 Consolidated Backend Modules",
+        "FastAPI routes, security, persistence, ingestion, and LangGraph RAG logic.",
+        [
+            (
+                "app/__init__.py",
+                "Package marker",
+                "Marks app/ as an importable Python package.",
+            ),
+            (
+                "app/core.py",
+                "Config, errors, logging & auth",
+                "Holds Settings, typed AppException hierarchy, rotating JSON logging with "
+                "secret scrubbing and Request-ID middleware, PBKDF2 hashing, and HMAC tokens.",
+            ),
+            (
+                "app/models.py",
+                "ORM & Pydantic contracts",
+                "Defines Async SQLAlchemy 2.x base and 6 ORM tables (User, Document, Job, "
+                "ChatSession, ChatMessage, ChatCitation) plus all Pydantic v2 schemas.",
+            ),
+            (
+                "app/storage.py",
+                "Upload, parsing & Qdrant",
+                "Validates extensions/magic bytes, stores UUID files, parses PDF/DOCX/TXT "
+                "(tables + repeated header stripping), chunks text, and manages Qdrant search.",
+            ),
+            (
+                "app/rag.py",
+                "Providers, verifier & LangGraph",
+                "Implements Groq LLM, local BGE embeddings, free DDGS search, XML-guarded "
+                "prompts, Epistemic Claim Auditor, and the 6-node LangGraph StateGraph.",
+            ),
+            (
+                "app/services.py",
+                "RBAC business services",
+                "Implements AuthService, DocumentService, ChatService (stripping traces for "
+                "standard users), and AdminService (admin-only rotating log browser).",
+            ),
+            (
+                "app/main.py",
+                "FastAPI app & API routes",
+                "Wires AppContainer DI, get_current_user/require_admin/require_standard_user, "
+                "lifespan, global error handlers, and all /api/v1/* endpoints.",
+            ),
+        ],
+    ),
+    (
+        "3. alembic/ & eval/ — Schema Migrations & Golden Benchmark",
+        "Squashed database migration history and 5-archetype RAG quality evaluator.",
+        [
+            (
+                "alembic/env.py & script.py.mako",
+                "Async Alembic runner",
+                "Overrides runtime DB URL from Settings and provides migration templating.",
+            ),
+            (
+                "alembic/versions/0001_initial_schema.py",
+                "Complete schema migration",
+                "Single clean initial migration creating all 6 tables, RBAC user fields, "
+                "verification/prediction JSON columns, and indexes.",
+            ),
+            (
+                "eval/golden_dataset.json",
+                "5 golden QA cases",
+                "Covers explicit fact, multi-chunk comparison, unanswerable abstention, "
+                "misleading assumption, and prompt injection resistance.",
+            ),
+            (
+                "eval/run_eval.py",
+                "Benchmark runner",
+                "Executes real BGE + Qdrant + Groq RAG evaluation and prints Precision@K, "
+                "MRR@K, abstention accuracy, and latency.",
+            ),
+        ],
+    ),
+    (
+        "4. frontend/ & docs/ — Streamlit UI, Guides & Decks",
+        "Role-aware web interface, consolidated technical docs, generator, and exports.",
+        [
+            (
+                "frontend/streamlit_app.py",
+                "Role-aware web UI",
+                "Renders Sign In / Create Account gate, Admin Logs-Only Dashboard (all logs & "
+                "per-user inspection), and User RAG Chat with minimized Sources & Citations.",
+            ),
+            (
+                "docs/ARCHITECTURE_AND_API.md",
+                "Architecture & REST API",
+                "Combines system diagrams, LangGraph flow, DB schema ER diagram, and every "
+                "/api/v1 endpoint schema and error contract.",
+            ),
+            (
+                "docs/SECURITY_EVAL_AND_OPS.md",
+                "Security, eval & operations",
+                "Combines threat defenses, rotating JSON logging, consolidated test suite "
+                "coverage (91%), golden eval metrics (5/5), and Docker ops.",
+            ),
+            (
+                "docs/generate_docs.py",
+                "Unified deck & PDF builder",
+                "Single generator script building both SentinelRAG_Platform_Deck.pptx "
+                "(12 slides) and SentinelRAG_Codebase_Guide.pdf.",
+            ),
+            (
+                "docs/SentinelRAG_Platform_Deck.pptx & Codebase_Guide.pdf",
+                "Presentation & PDF guide",
+                "Executive 12-slide portfolio presentation deck and this paginated codebase "
+                "overview rendered cleanly with PyMuPDF.",
+            ),
+        ],
+    ),
+    (
+        "5. tests/ — Consolidated Automated Verification Suite",
+        "Flat 4-file test layout covering unit, API contract, RBAC, and live integration.",
+        [
+            (
+                "tests/conftest.py",
+                "Fixtures & test doubles",
+                "Provides temp SQLite DBs, in-memory Qdrant, sample PDF/DOCX builders, fake "
+                "AI/web providers, and seeded standard users + admin accounts.",
+            ),
+            (
+                "tests/test_unit.py",
+                "29 unit tests",
+                "Verifies PDF/DOCX/TXT extraction, recursive chunking, Groq fallback/errors, "
+                "BGE prefixing, log redaction, PBKDF2/HMAC auth, prompts, and claim auditing.",
+            ),
+            (
+                "tests/test_api.py",
+                "8 API & RBAC tests",
+                "Tests /health, /ready, upload validation, tenant isolation, doc deletion, "
+                "admin-only log APIs (403 for users), and user chat with stripped traces.",
+            ),
+            (
+                "tests/test_integration.py",
+                "Live end-to-end test",
+                "Verified when RUN_INTEGRATION_TESTS=1: tests real PyMuPDF, BGE, Qdrant, and "
+                "Groq together in a full upload-to-grounded-answer workflow.",
+            ),
+        ],
+    ),
+]
+
+USER_CSS = """
+@page { size: letter; margin: 0; }
+body {
+    font-family: Helvetica, Arial, sans-serif;
+    color: #0f172a;
+    margin: 0;
+    padding: 0;
+    line-height: 1.32;
+}
+.hero {
+    background: #0b132b;
+    color: #ffffff;
+    padding: 16px 20px;
+    border-radius: 7px;
+    border-left: 6px solid #06b6d4;
+}
+.badge {
+    display: inline-block;
+    background: #06b6d4;
+    color: #0b132b;
+    font-weight: bold;
+    font-size: 7.5pt;
+    padding: 2px 7px;
+    border-radius: 3px;
+    margin-bottom: 5px;
+}
+.hero-title {
+    font-size: 16pt;
+    font-weight: bold;
+    margin: 2px 0 4px 0;
+    color: #ffffff;
+}
+.hero-sub {
+    font-size: 9pt;
+    color: #cbd5e1;
+    margin: 0;
+}
+.callout {
+    background: #ecfeff;
+    border: 1px solid #a5f3fc;
+    border-left: 4px solid #0891b2;
+    border-radius: 5px;
+    padding: 9px 11px;
+    font-size: 8.5pt;
+    color: #164e63;
+}
+.sec-hdr {
+    border-bottom: 2px solid #06b6d4;
+    padding-bottom: 3px;
+    margin-top: 4px;
+}
+.sec-title {
+    font-size: 11.2pt;
+    font-weight: bold;
+    color: #0b132b;
+    margin: 0;
+}
+.sec-sub {
+    font-size: 8.2pt;
+    color: #475569;
+    margin: 2px 0 0 0;
+}
+.card {
+    background: #f8fafc;
+    border: 0.7px solid #cbd5e1;
+    border-left: 3.5px solid #0ea5e9;
+    border-radius: 4px;
+    padding: 6px 9px;
+}
+.card-top {
+    font-size: 8.5pt;
+    color: #0f172a;
+    margin-bottom: 2px;
+}
+.card-body {
+    font-size: 8.1pt;
+    color: #334155;
+}
+code {
+    font-family: Courier, monospace;
+    font-size: 8pt;
+    color: #0369a1;
+}
+"""
+
+
+def _build_pdf_blocks() -> list[str]:
+    blocks: list[str] = [
+        """
+        <div class="hero">
+          <div class="badge">6-FOLDER ARCHITECTURE  |  ZERO-COST AI STACK</div>
+          <div class="hero-title">SentinelRAG &mdash; Codebase &amp; Folder Reference Guide</div>
+          <div class="hero-sub">
+            Compact 6-folder engineering overview: FastAPI REST API, LangGraph 6-node RAG,
+            Epistemic Claim Auditor, strict Admin vs. User RBAC, Qdrant, and Streamlit UI.
+          </div>
+        </div>
+        """,
+        """
+        <div class="callout">
+          <strong>How This Compact Architecture Works Together:</strong> Requests enter through
+          <code>frontend/streamlit_app.py</code> or Swagger to <code>app/main.py</code>, protected
+          by <code>app/core.py</code> (auth, RBAC, redacted JSON logs). Standard users upload
+          documents via <code>app/services.py</code> + <code>app/storage.py</code> (PyMuPDF/DOCX
+          parsing &amp; Qdrant vectors) and query the 6-node LangGraph &amp; Claim Auditor in
+          <code>app/rag.py</code> with execution traces hidden. Administrators view only the
+          <code>AdminService</code> logging dashboard reading <code>logs/app.log</code>.
+        </div>
+        """,
+    ]
+
+    for sec_title, sec_sub, items in PDF_SECTIONS:
+        blocks.append(
+            f"""
+            <div class="sec-hdr">
+              <div class="sec-title">{html.escape(sec_title)}</div>
+              <div class="sec-sub">{html.escape(sec_sub)}</div>
+            </div>
+            """
+        )
+        for path, role, desc in items:
+            blocks.append(
+                f"""
+                <div class="card">
+                  <div class="card-top"><code>{html.escape(path)}</code> &mdash;
+                  <strong>{html.escape(role)}</strong></div>
+                  <div class="card-body">{html.escape(desc)}</div>
+                </div>
+                """
+            )
+    return blocks
+
+
+def build_codebase_pdf(output_path: Path) -> int:
+    """Measure and place each indivisible card block cleanly without mid-card page breaks."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    doc = pymupdf.open()
+
+    mediabox = pymupdf.paper_rect("letter")
+    left_x, top_y = 38.0, 44.0
+    right_x = mediabox.width - 38.0
+    bottom_y = mediabox.height - 44.0
+    content_w = right_x - left_x
+    gap = 5.0
+
+    measured: list[tuple[str, float]] = []
+    for block_html in _build_pdf_blocks():
+        measure = pymupdf.Story(html=block_html, user_css=USER_CSS)
+        _, filled = measure.place((0, 0, content_w, 1200))
+        measured.append((block_html, float(filled[3] - filled[1]) + 2.0))
+
+    page = doc.new_page(width=mediabox.width, height=mediabox.height)
+    cursor_y = top_y
+
+    for idx, (block_html, block_h) in enumerate(measured):
+        extra = (
+            gap + measured[idx + 1][1]
+            if 'class="sec-hdr"' in block_html and idx + 1 < len(measured)
+            else 0.0
+        )
+        if cursor_y > top_y and (cursor_y + block_h + extra) > bottom_y:
+            page = doc.new_page(width=mediabox.width, height=mediabox.height)
+            cursor_y = top_y
+
+        target = pymupdf.Rect(left_x, cursor_y, right_x, min(bottom_y, cursor_y + block_h + 10.0))
+        page.insert_htmlbox(target, block_html, css=USER_CSS)
+        cursor_y += block_h + gap
+
+    total_pages = doc.page_count
+    for idx in range(total_pages):
+        p = doc.load_page(idx)
+        p.insert_text(
+            (38, 24),
+            "SentinelRAG — Complete Folder & Codebase Guide",
+            fontsize=8,
+            color=(0.39, 0.45, 0.55),
+        )
+        p.insert_text(
+            (p.rect.width - 92, p.rect.height - 22),
+            f"Page {idx + 1} of {total_pages}",
+            fontsize=8,
+            color=(0.39, 0.45, 0.55),
+        )
+
+    doc.save(str(output_path), garbage=4, deflate=True)
+    doc.close()
+    return total_pages
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Generate project PowerPoint deck.")
+    docs_dir = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(
+        description="Generate SentinelRAG PowerPoint deck and codebase PDF guide."
+    )
     parser.add_argument(
         "--title",
         default="SentinelRAG\nEvidence-Grounded AI & Audit Platform",
@@ -1033,11 +1407,24 @@ if __name__ == "__main__":
         help="Footer brand text on slides.",
     )
     parser.add_argument(
-        "--output",
+        "--pptx-output",
         type=Path,
-        default=Path(__file__).resolve().parent.parent / "docs" / "SentinelRAG_Platform_Deck.pptx",
+        default=docs_dir / "SentinelRAG_Platform_Deck.pptx",
         help="Output .pptx file path.",
     )
+    parser.add_argument(
+        "--pdf-output",
+        type=Path,
+        default=docs_dir / "SentinelRAG_Codebase_Guide.pdf",
+        help="Output .pdf file path.",
+    )
+    parser.add_argument("--pptx-only", action="store_true", help="Only build the PowerPoint deck.")
+    parser.add_argument("--pdf-only", action="store_true", help="Only build the codebase PDF.")
     args = parser.parse_args()
-    build_presentation(args.output, deck_title=args.title, footer_brand=args.brand)
-    print(f"Generated presentation: {args.output}")
+
+    if not args.pdf_only:
+        build_presentation(args.pptx_output, deck_title=args.title, footer_brand=args.brand)
+        print(f"Generated presentation: {args.pptx_output}")
+    if not args.pptx_only:
+        page_count = build_codebase_pdf(args.pdf_output)
+        print(f"Generated codebase PDF: {args.pdf_output} ({page_count} pages)")

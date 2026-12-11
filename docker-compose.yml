@@ -33,7 +33,8 @@ services:
   api:
     build:
       context: .
-      dockerfile: docker/Dockerfile.api
+      dockerfile: Dockerfile
+      target: api
     container_name: rag_api
     env_file:
       - .env
@@ -58,7 +59,8 @@ services:
   frontend:
     build:
       context: .
-      dockerfile: docker/Dockerfile.frontend
+      dockerfile: Dockerfile
+      target: frontend
     container_name: rag_frontend
     env_file:
       - .env

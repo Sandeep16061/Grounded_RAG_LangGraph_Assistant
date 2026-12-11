@@ -3,8 +3,8 @@
 import json
 from uuid import uuid4
 
-from app.exceptions import UpstreamTimeoutError
-from app.providers.base import LLMGenerationResult
+from app.core import UpstreamTimeoutError
+from app.rag import LLMGenerationResult
 from tests.conftest import make_docx_bytes, make_pdf_bytes, make_scanned_pdf_bytes
 
 

@@ -15,16 +15,12 @@ import pytest
 from asgi_lifespan import LifespanManager
 from qdrant_client import QdrantClient
 
-from app.auth import AuthService
-from app.config import Settings
-from app.db.base import Base
-from app.deps import AppContainer, build_app_container
-from app.exceptions import UpstreamProviderError
-from app.main import create_app
-from app.providers.base import LLMGenerationResult
-from app.providers.web import WebSearchResult
-from app.schemas.auth import UserRole
-from app.vectorstore import QdrantVectorStore
+from app.core import Settings, UpstreamProviderError
+from app.main import AppContainer, build_app_container, create_app
+from app.models import Base, UserRole
+from app.rag import LLMGenerationResult, WebSearchResult
+from app.services import AuthService
+from app.storage import QdrantVectorStore
 
 
 class FakeEmbeddingProvider:

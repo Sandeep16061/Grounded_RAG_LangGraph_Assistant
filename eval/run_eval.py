@@ -9,12 +9,10 @@ import unicodedata
 from pathlib import Path
 from uuid import uuid4
 
-from app.config import Settings
-from app.ingestion import chunk_document, extract_document
-from app.providers.base import build_embedding_provider, build_llm_provider
-from app.rag.pipeline import RAGPipeline
-from app.schemas.documents import FileType
-from app.vectorstore import QdrantVectorStore
+from app.core import Settings
+from app.models import FileType
+from app.rag import RAGPipeline, build_embedding_provider, build_llm_provider
+from app.storage import QdrantVectorStore, chunk_document, extract_document
 
 
 def _normalize_for_match(text: str) -> str:
